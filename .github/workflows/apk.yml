@@ -155,6 +155,13 @@ jobs:
             }
 
             @Override
+            protected void onServiceConnected() {
+              registerReceiver(new android.content.BroadcastReceiver() {
+                public void onReceive(android.content.Context c, Intent i) { allowed = null; }
+              }, new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF));
+            }
+
+            @Override
             public void onInterrupt() {}
           }
           JAVA
@@ -297,8 +304,12 @@ jobs:
           q = '''<queries><intent>
               <action android:name="android.intent.action.MAIN"/>
               <category android:name="android.intent.category.LAUNCHER"/>
+          </intent><intent>
+              <action android:name="android.intent.action.MAIN"/>
+              <category android:name="android.intent.category.HOME"/>
           </intent></queries>
           </manifest>'''
+          s = s.replace('<activity', '<activity android:excludeFromRecents="true"', 1)
           open(f, 'w').write(s.replace('</application>', app).replace('</manifest>', q))
           PY
 
