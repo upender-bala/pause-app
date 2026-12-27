@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pause</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef2f6;--ink:#14233b;--card:#fff;--hi:#2f5bea}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1826;--ink:#e8eefb;--card:#1a2538;--hi:#7d9bff}}
+body{margin:0;padding:40px 20px 100px;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+h1{font:600 40px Georgia,serif;margin:0 0 20px}
+h2{font-size:18px;margin:28px 0 8px}
+textarea{box-sizing:border-box;width:100%;min-height:110px;padding:14px;border:0;border-radius:12px;background:var(--card);color:inherit;font:18px Georgia,serif}
+label{display:flex;gap:14px;align-items:center;padding:14px 4px;border-bottom:1px solid #8884}
+input{width:22px;height:22px;accent-color:var(--hi)}
+button{width:100%;padding:15px;border:0;border-radius:12px;background:var(--hi);color:var(--bg);font-size:17px;font-weight:600}
+#save{position:fixed;left:20px;right:20px;bottom:20px;width:auto}
+</style>
+</head>
+<body>
+<h1>Pause</h1>
+<div id="off"><p>Blocking is off. Turn on “Pause” in Accessibility settings.</p><button onclick="Native.openSettings()">Open settings</button></div>
+<p id="on">Blocking is on.</p>
+<h2>Your note</h2>
+<textarea id="note"></textarea>
+<h2>Apps to pause</h2>
+<div id="apps"></div>
+<button id="save">Save</button>
+<script>
+const $ = id => document.getElementById(id);
+function status(){ const on = Native.isOn(); $('off').hidden = on; $('on').hidden = !on; }
+function init(){
+  if (!window.Native) return setTimeout(init, 200);
+  const cfg = JSON.parse(Native.load());
+  $('note').value = cfg.note;
+  JSON.parse(Native.getApps())
+    .sort((a,b) => cfg.apps.includes(b.id) - cfg.apps.includes(a.id) || a.name.localeCompare(b.name))
+    .forEach(a => {
+      const l = document.createElement('label'), c = document.createElement('input');
+      c.type = 'checkbox'; c.value = a.id; c.checked = cfg.apps.includes(a.id);
+      l.append(c, a.name); $('apps').append(l);
+    });
+  status();
+  document.addEventListener('visibilitychange', status);
+  $('save').onclick = () => {
+    const apps = [...document.querySelectorAll('#apps input:checked')].map(c => c.value);
+    Native.save(JSON.stringify(apps), $('note').value);
+    $('save').textContent = 'Saved';
+    setTimeout(() => $('save').textContent = 'Save', 1500);
+  };
+}
+init();
+</script>
+</body>
+</html>
