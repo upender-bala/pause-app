@@ -1,5 +1,6 @@
 {
   "appId": "com.me.pause",
   "appName": "Pause",
-  "webDir": "www"
+  "webDir": "www",
+  "android": { "adjustMarginsForEdgeToEdge": "force" }
 }
