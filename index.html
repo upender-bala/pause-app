@@ -5,49 +5,100 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pause</title>
 <style>
-:root{color-scheme:light dark;--bg:#eef2f6;--ink:#14233b;--card:#fff;--hi:#2f5bea}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1826;--ink:#e8eefb;--card:#1a2538;--hi:#7d9bff}}
-body{margin:0;padding:40px 20px 100px;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
-h1{font:600 40px Georgia,serif;margin:0 0 20px}
-h2{font-size:18px;margin:28px 0 8px}
-textarea{box-sizing:border-box;width:100%;min-height:110px;padding:14px;border:0;border-radius:12px;background:var(--card);color:inherit;font:18px Georgia,serif}
-label{display:flex;gap:14px;align-items:center;padding:14px 4px;border-bottom:1px solid #8884}
-input{width:22px;height:22px;accent-color:var(--hi)}
-button{width:100%;padding:15px;border:0;border-radius:12px;background:var(--hi);color:var(--bg);font-size:17px;font-weight:600}
-#save{position:fixed;left:20px;right:20px;bottom:20px;width:auto}
+:root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--ink:#000;--sub:#6d6d72;--line:#0001;--blue:#007aff;--off:#e5e5ea}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--ink:#fff;--sub:#98989f;--line:#fff2;--blue:#0a84ff;--off:#39393d}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body{margin:0;padding:24px 20px 40px;background:var(--bg);color:var(--ink);font:15px/1.35 -apple-system,system-ui,sans-serif}
+h1{font-size:30px;margin:0 4px 16px}
+h2{font-size:13px;font-weight:400;color:var(--sub);margin:22px 16px 6px}
+.card{background:var(--card);border-radius:14px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;min-height:50px;padding:8px 16px;border-bottom:1px solid var(--line)}
+.row:last-child{border:0}
+.row span{flex:1}
+textarea,#q{width:100%;border:0;outline:0;background:none;color:inherit;font:inherit;padding:14px 16px}
+textarea{min-height:80px;resize:vertical;border-bottom:1px solid var(--line)}
+#q{background:var(--card);border-radius:12px;padding:11px 14px;margin-bottom:10px}
+button{border:0;background:none;color:var(--blue);font:inherit;padding:6px}
+.step{background:var(--off);border-radius:8px;width:40px;color:var(--ink);font-size:18px}
+#preview{display:block;width:100%;max-height:200px;object-fit:contain}
+.row img{width:30px;height:30px;border-radius:7px}
+input[type=checkbox]{appearance:none;width:50px;height:30px;border-radius:15px;background:var(--off);position:relative;margin:0;flex:none}
+input[type=checkbox]::after{content:"";position:absolute;width:26px;height:26px;border-radius:50%;background:#fff;top:2px;left:2px;transition:left .2s;box-shadow:0 1px 3px #0004}
+input:checked[type=checkbox]{background:#34c759}
+input:checked[type=checkbox]::after{left:22px}
 </style>
 </head>
 <body>
 <h1>Pause</h1>
-<div id="off"><p>Blocking is off. Turn on “Pause” in Accessibility settings.</p><button onclick="Native.openSettings()">Open settings</button></div>
-<p id="on">Blocking is on.</p>
-<h2>Your note</h2>
-<textarea id="note"></textarea>
-<h2>Apps to pause</h2>
-<div id="apps"></div>
-<button id="save">Save</button>
+<div class="card"><div class="row"><span id="state"></span><button id="settings">Turn on</button></div></div>
+
+<h2>Note shown before opening</h2>
+<div class="card">
+  <textarea id="note" placeholder="Why are you opening this?"></textarea>
+  <img id="preview" alt="">
+  <div class="row"><span><button id="add">Add image</button></span><button id="remove">Remove</button></div>
+  <input id="file" type="file" accept="image/*" hidden>
+</div>
+
+<h2>Wait time</h2>
+<div class="card"><div class="row"><span id="time"></span><button class="step" id="less">−</button><button class="step" id="more">+</button></div></div>
+
+<h2 id="count"></h2>
+<input id="q" type="search" placeholder="Search apps">
+<div class="card" id="apps"></div>
+
 <script>
 const $ = id => document.getElementById(id);
-function status(){ const on = Native.isOn(); $('off').hidden = on; $('on').hidden = !on; }
+let cfg;
+function status(){
+  const on = Native.isOn();
+  $('state').textContent = on ? 'Blocking is on' : 'Blocking is off';
+  $('settings').textContent = on ? 'Settings' : 'Turn on';
+}
+function save(){ Native.save(JSON.stringify(cfg)); draw(); }
+function draw(){
+  $('time').textContent = cfg.seconds + ' seconds';
+  $('count').textContent = 'Apps to pause (' + cfg.apps.length + ' selected)';
+  $('preview').hidden = $('remove').hidden = !cfg.image;
+  if (cfg.image) $('preview').src = 'data:image/jpeg;base64,' + cfg.image;
+}
 function init(){
   if (!window.Native) return setTimeout(init, 200);
-  const cfg = JSON.parse(Native.load());
+  cfg = JSON.parse(Native.load());
   $('note').value = cfg.note;
   JSON.parse(Native.getApps())
     .sort((a,b) => cfg.apps.includes(b.id) - cfg.apps.includes(a.id) || a.name.localeCompare(b.name))
     .forEach(a => {
-      const l = document.createElement('label'), c = document.createElement('input');
-      c.type = 'checkbox'; c.value = a.id; c.checked = cfg.apps.includes(a.id);
-      l.append(c, a.name); $('apps').append(l);
+      const l = document.createElement('label'), i = new Image(), s = document.createElement('span'), c = document.createElement('input');
+      l.className = 'row'; i.src = 'data:image/png;base64,' + a.icon; s.textContent = a.name;
+      c.type = 'checkbox'; c.checked = cfg.apps.includes(a.id);
+      c.onchange = () => { cfg.apps = cfg.apps.filter(x => x !== a.id); if (c.checked) cfg.apps.push(a.id); save(); };
+      l.append(i, s, c); $('apps').append(l);
     });
-  status();
-  document.addEventListener('visibilitychange', status);
-  $('save').onclick = () => {
-    const apps = [...document.querySelectorAll('#apps input:checked')].map(c => c.value);
-    Native.save(JSON.stringify(apps), $('note').value);
-    $('save').textContent = 'Saved';
-    setTimeout(() => $('save').textContent = 'Save', 1500);
+  $('q').oninput = () => {
+    const q = $('q').value.toLowerCase();
+    for (const l of $('apps').children) l.hidden = !l.textContent.toLowerCase().includes(q);
   };
+  $('note').oninput = () => { cfg.note = $('note').value; save(); };
+  $('less').onclick = () => { cfg.seconds = Math.max(5, cfg.seconds - 5); save(); };
+  $('more').onclick = () => { cfg.seconds = Math.min(300, cfg.seconds + 5); save(); };
+  $('add').onclick = () => $('file').click();
+  $('remove').onclick = () => { cfg.image = ''; save(); };
+  $('file').onchange = async () => {
+    const f = $('file').files[0];
+    if (!f) return;
+    const bmp = await createImageBitmap(f), k = Math.min(1, 900 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = bmp.width * k; c.height = bmp.height * k;
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    cfg.image = c.toDataURL('image/jpeg', .8).split(',')[1];
+    $('file').value = '';
+    save();
+  };
+  $('settings').onclick = () => Native.openSettings();
+  document.addEventListener('visibilitychange', status);
+  status(); draw();
 }
 init();
 </script>
