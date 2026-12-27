@@ -47,6 +47,9 @@ input:checked[type=checkbox]::after{left:22px}
 <h2>Wait time</h2>
 <div class="card"><div class="row"><span id="time"></span><button class="step" id="less">−</button><button class="step" id="more">+</button></div></div>
 
+<h2>X (Twitter)</h2>
+<div class="card"><label class="row"><span>Pause search only</span><input id="xs" type="checkbox"></label></div>
+
 <h2 id="count"></h2>
 <input id="q" type="search" placeholder="Search apps">
 <div class="card" id="apps"></div>
@@ -101,6 +104,15 @@ function init(){
   };
   $('settings').onclick = () => Native.openSettings();
   document.addEventListener('visibilitychange', status);
+  $('xs').checked = cfg.xsearch;
+  $('xs').onchange = () => {
+    cfg.xsearch = $('xs').checked;
+    if (cfg.xsearch) {
+      cfg.apps = cfg.apps.filter(x => x !== 'com.twitter.android');
+      for (const l of $('apps').children) if (l.textContent === 'X') l.querySelector('input').checked = false;
+    }
+    save();
+  };
   status(); draw();
   $('report').textContent = Native.report();
 }
