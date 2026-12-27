@@ -80,6 +80,7 @@ jobs:
                   .put("note", cfg().getString("note", "Do you really need this right now?"))
                   .put("seconds", cfg().getInt("seconds", 30))
                   .put("image", cfg().getString("image", ""))
+                  .put("xsearch", cfg().getBoolean("xsearch", false))
                   .toString();
               }
 
@@ -92,7 +93,8 @@ jobs:
                 cfg().edit().putStringSet("apps", set)
                   .putString("note", o.getString("note"))
                   .putInt("seconds", o.getInt("seconds"))
-                  .putString("image", o.getString("image")).apply();
+                  .putString("image", o.getString("image"))
+                  .putBoolean("xsearch", o.optBoolean("xsearch")).apply();
               }
 
               @JavascriptInterface
@@ -106,6 +108,7 @@ jobs:
                     r.append("\n" + new Date(x.getTimestamp()) + " reason " + x.getReason()
                       + " " + x.getDescription());
                 }
+                r.append("\nX tabs seen: " + cfg().getString("xseen", "none"));
                 return r.toString();
               }
 
@@ -145,6 +148,7 @@ jobs:
 
           public class BlockerService extends AccessibilityService {
             static String allowed;
+            static boolean leaveSearch;
             static long openedAt;
             int away;
             final Handler handler = new Handler(Looper.getMainLooper());
@@ -164,6 +168,18 @@ jobs:
               if (p.equals("com.android.systemui")) return;
               for (InputMethodInfo k : getSystemService(InputMethodManager.class).getEnabledInputMethodList())
                 if (k.getPackageName().equals(p)) return;
+              android.content.SharedPreferences cfg = getSharedPreferences("cfg", MODE_PRIVATE);
+              java.util.Set<String> apps = cfg.getStringSet("apps", new HashSet<>());
+              if (p.equals("com.twitter.android") && cfg.getBoolean("xsearch", false) && !apps.contains(p)) {
+                if (leaveSearch) {
+                  AccessibilityNodeInfo home = find(root, false, 0);
+                  while (home != null && !home.isClickable()) home = home.getParent();
+                  if (home != null) home.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                  leaveSearch = false;
+                  return;
+                }
+                if (find(root, true, 0) != null) p = p + ":search";
+              }
               if (p.equals(allowed)) { away = 0; return; }
               if (allowed != null) {
                 // short grace while the app opens, then two misses in a row
@@ -171,12 +187,28 @@ jobs:
                 allowed = null;
               }
               away = 0;
-              if (!p.equals(getPackageName()) && getSharedPreferences("cfg", MODE_PRIVATE)
-                    .getStringSet("apps", new HashSet<>()).contains(p)) {
+              if (!p.equals(getPackageName()) && (apps.contains(p) || p.endsWith(":search"))) {
                 startActivity(new Intent(this, BlockActivity.class)
                   .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                   .putExtra("app", p));
               }
+            }
+
+            // finds X's selected Search tab or search bar, or its Home tab
+            AccessibilityNodeInfo find(AccessibilityNodeInfo n, boolean search, int depth) {
+              if (n == null || depth > 40) return null;
+              CharSequence c = n.getContentDescription() != null ? n.getContentDescription() : n.getText();
+              String l = c == null ? "" : c.toString().toLowerCase();
+              if (search && n.isSelected() && !l.isEmpty())
+                getSharedPreferences("cfg", MODE_PRIVATE).edit().putString("xseen", l).apply();
+              if (n.isVisibleToUser() && (search
+                    ? (n.isSelected() && (l.startsWith("search") || l.startsWith("explore"))) || l.equals("search x")
+                    : l.startsWith("home"))) return n;
+              for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo hit = find(n.getChild(i), search, depth + 1);
+                if (hit != null) return hit;
+              }
+              return null;
             }
 
             @Override
@@ -273,13 +305,20 @@ jobs:
               int secs = cfg.getInt("seconds", 30);
               TextView count = text(String.valueOf(secs), 44, Color.GRAY);
 
-              button("Close app", Color.rgb(10, 132, 255), Color.WHITE).setOnClickListener(v -> goHome());
+              boolean search = app.endsWith(":search");
+              button(search ? "Leave search" : "Close app", Color.rgb(10, 132, 255), Color.WHITE).setOnClickListener(v -> {
+                if (!search) { goHome(); return; }
+                BlockerService.leaveSearch = true;
+                Intent x = getPackageManager().getLaunchIntentForPackage(app.split(":")[0]);
+                if (x != null) startActivity(x);
+                finish();
+              });
               TextView open = button("Open anyway", Color.TRANSPARENT, Color.rgb(10, 132, 255));
               open.setVisibility(View.INVISIBLE);
               open.setOnClickListener(v -> {
                 BlockerService.allowed = app;
                 BlockerService.openedAt = SystemClock.elapsedRealtime();
-                Intent i = getPackageManager().getLaunchIntentForPackage(app);
+                Intent i = getPackageManager().getLaunchIntentForPackage(app.split(":")[0]);
                 if (i != null) startActivity(i);
                 finish();
               });
