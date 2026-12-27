@@ -95,6 +95,20 @@ jobs:
                   .putString("image", o.getString("image")).apply();
               }
 
+              @JavascriptInterface
+              public String report() {
+                StringBuilder r = new StringBuilder(android.os.Build.MANUFACTURER + " "
+                  + android.os.Build.MODEL + ", Android " + android.os.Build.VERSION.RELEASE);
+                r.append("\nCrash: " + cfg().getString("crash", "none saved"));
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                  android.app.ActivityManager am = getSystemService(android.app.ActivityManager.class);
+                  for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(null, 0, 5))
+                    r.append("\n" + new Date(x.getTimestamp()) + " reason " + x.getReason()
+                      + " " + x.getDescription());
+                }
+                return r.toString();
+              }
+
               String png(Drawable d) {
                 Bitmap bm = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888);
                 d.setBounds(0, 0, 72, 72);
@@ -166,7 +180,16 @@ jobs:
             }
 
             @Override
-            protected void onServiceConnected() { handler.post(watch); }
+            protected void onServiceConnected() {
+              Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+              Thread.setDefaultUncaughtExceptionHandler((t, x) -> {
+                String trace = android.util.Log.getStackTraceString(x);
+                getSharedPreferences("cfg", MODE_PRIVATE).edit()
+                  .putString("crash", trace.substring(0, Math.min(700, trace.length()))).commit();
+                if (old != null) old.uncaughtException(t, x);
+              });
+              handler.post(watch);
+            }
 
             @Override
             public void onAccessibilityEvent(AccessibilityEvent e) { check(); }
