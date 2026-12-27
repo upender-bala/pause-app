@@ -124,29 +124,40 @@ jobs:
 
           import android.accessibilityservice.AccessibilityService;
           import android.content.Intent;
-          import android.view.accessibility.AccessibilityEvent;
-          import android.view.inputmethod.InputMethodInfo;
-          import android.view.inputmethod.InputMethodManager;
+          import android.os.*;
+          import android.view.accessibility.*;
+          import android.view.inputmethod.*;
           import java.util.HashSet;
 
           public class BlockerService extends AccessibilityService {
             static String allowed;
+            static long openedAt;
+            int away;
+            final Handler handler = new Handler(Looper.getMainLooper());
+            final Runnable watch = new Runnable() {
+              public void run() {
+                check();
+                handler.postDelayed(this, 400);
+              }
+            };
 
-            @Override
-            public void onAccessibilityEvent(AccessibilityEvent e) {
-              if (e.getPackageName() == null) return;
-              String p = e.getPackageName().toString();
-              if (p.equals(getPackageName()) || p.equals(allowed)) return;
-              // keyboards and system popups must not end an allowed visit
-              InputMethodManager im = getSystemService(InputMethodManager.class);
-              for (InputMethodInfo k : im.getEnabledInputMethodList())
+            void check() {
+              // screen off or locked ends the visit
+              if (!getSystemService(PowerManager.class).isInteractive()) { allowed = null; return; }
+              AccessibilityNodeInfo root = getRootInActiveWindow();
+              if (root == null || root.getPackageName() == null) return;
+              String p = root.getPackageName().toString();
+              if (p.equals("com.android.systemui")) return;
+              for (InputMethodInfo k : getSystemService(InputMethodManager.class).getEnabledInputMethodList())
                 if (k.getPackageName().equals(p)) return;
-              Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-              boolean isHome = getPackageManager().queryIntentActivities(home, 0).stream()
-                .anyMatch(r -> r.activityInfo.packageName.equals(p));
-              if (!isHome && getPackageManager().getLaunchIntentForPackage(p) == null) return;
-              allowed = null;
-              if (getSharedPreferences("cfg", MODE_PRIVATE)
+              if (p.equals(allowed)) { away = 0; return; }
+              if (allowed != null) {
+                // short grace while the app opens, then two misses in a row
+                if (SystemClock.elapsedRealtime() - openedAt < 2500 || ++away < 2) return;
+                allowed = null;
+              }
+              away = 0;
+              if (!p.equals(getPackageName()) && getSharedPreferences("cfg", MODE_PRIVATE)
                     .getStringSet("apps", new HashSet<>()).contains(p)) {
                 startActivity(new Intent(this, BlockActivity.class)
                   .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -155,14 +166,19 @@ jobs:
             }
 
             @Override
-            protected void onServiceConnected() {
-              registerReceiver(new android.content.BroadcastReceiver() {
-                public void onReceive(android.content.Context c, Intent i) { allowed = null; }
-              }, new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF));
-            }
+            protected void onServiceConnected() { handler.post(watch); }
+
+            @Override
+            public void onAccessibilityEvent(AccessibilityEvent e) { check(); }
 
             @Override
             public void onInterrupt() {}
+
+            @Override
+            public void onDestroy() {
+              handler.removeCallbacks(watch);
+              super.onDestroy();
+            }
           }
           JAVA
 
@@ -239,6 +255,7 @@ jobs:
               open.setVisibility(View.INVISIBLE);
               open.setOnClickListener(v -> {
                 BlockerService.allowed = app;
+                BlockerService.openedAt = SystemClock.elapsedRealtime();
                 Intent i = getPackageManager().getLaunchIntentForPackage(app);
                 if (i != null) startActivity(i);
                 finish();
@@ -284,6 +301,7 @@ jobs:
           <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
             android:accessibilityEventTypes="typeWindowStateChanged"
             android:accessibilityFeedbackType="feedbackGeneric"
+            android:canRetrieveWindowContent="true"
             android:notificationTimeout="100" />
           XML
 
